@@ -171,6 +171,35 @@ button {
   box-shadow: 0 2px 8px rgba(38, 43, 75, 0.025);
 }
 
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 20px;
+}
+
+.filter-button {
+  background: #f5f6fc;
+  border: 1px solid #e9eaf2;
+  color: #858ba0;
+  padding: 8px 15px;
+  border-radius: 20px;
+  font-size: 12px;
+  font-weight: 600;
+  transition: all 0.2s ease;
+}
+
+.filter-button:hover {
+  border-color: #7257e8;
+  color: #7257e8;
+}
+
+.filter-button.selected {
+  background: #7257e8;
+  border-color: #7257e8;
+  color: white;
+}
+
 .section-heading {
   margin-bottom: 25px;
 }
@@ -261,6 +290,99 @@ tbody tr:last-child td {
 .failed {
   background: #fdebed;
   color: #dc5260;
+}
+
+.modal-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(31, 35, 55, 0.35);
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  padding: 20px;
+  z-index: 100;
+}
+
+.modal {
+  background: white;
+  width: 100%;
+  max-width: 460px;
+  border-radius: 16px;
+  padding: 26px;
+  box-shadow: 0 20px 60px rgba(30, 35, 70, 0.15);
+}
+
+.modal-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  margin-bottom: 25px;
+}
+
+.modal-header h2 {
+  font-size: 21px;
+}
+
+.modal-header p {
+  color: #858ba0;
+  font-size: 13px;
+  margin-top: 7px;
+}
+
+.close-button {
+  background: #f5f6fc;
+  border: none;
+  border-radius: 8px;
+  width: 32px;
+  height: 32px;
+  font-size: 22px;
+  color: #858ba0;
+}
+
+.modal form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.modal label {
+  font-size: 13px;
+  font-weight: 600;
+  color: #454b64;
+}
+
+.modal input,
+.modal select {
+  width: 100%;
+  padding: 12px;
+  border: 1px solid #e5e7ef;
+  border-radius: 8px;
+  font-size: 14px;
+  background: white;
+  color: #252943;
+  margin-bottom: 10px;
+}
+
+.modal input:focus,
+.modal select:focus {
+  outline: none;
+  border-color: #7257e8;
+  box-shadow: 0 0 0 3px rgba(114, 87, 232, 0.1);
+}
+
+.modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.cancel-button {
+  background: #f5f6fc;
+  color: #555b70;
+  border: none;
+  padding: 12px 17px;
+  border-radius: 8px;
 }
 
 /* Responsive layout */

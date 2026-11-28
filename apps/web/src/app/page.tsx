@@ -1,3 +1,5 @@
+"use client";
+import { useState } from "react";
 const stats = [
   { label: "Total Jobs", value: "1,284", color: "blue" },
   { label: "Waiting", value: "42", color: "yellow" },
@@ -38,6 +40,38 @@ const jobs = [
 ];
 
 export default function Dashboard() {
+  const [selectedStatus, setSelectedStatus] = useState("All");
+  const [isModalOpen, setIsModalOpen] = useState(false);
+  const [jobList, setJobList] = useState(jobs);
+  const [jobType, setJobType] = useState("send_email");
+  const [orderId, setOrderId] = useState("");
+
+  function handleCreateJob() {
+    if (!orderId.trim()) return;
+
+    const newJob = {
+      id: `job_${Date.now()}`,
+      name:
+        jobType === "send_email"
+          ? "Send order confirmation"
+          : "Generate invoice",
+      status: "Waiting",
+      attempts: 0,
+      created: "Just now",
+    };
+
+    setJobList((previousJobs) => [newJob, ...previousJobs]);
+    setSelectedStatus("All");
+    setOrderId("");
+    setIsModalOpen(false);
+  }
+
+  const filteredJobs =
+    selectedStatus === "All"
+      ? jobList
+      : jobList.filter(
+          (job) => job.status.toLowerCase() === selectedStatus.toLowerCase(),
+        );
   return (
     <main className="dashboard">
       <header className="topbar">
@@ -58,7 +92,9 @@ export default function Dashboard() {
           <h2>Dashboard</h2>
           <p>Monitor and manage your background jobs.</p>
         </div>
-        <button className="primary-button">+ Create job</button>
+        <button className="primary-button" onClick={() => setIsModalOpen(true)}>
+          + Create job
+        </button>
       </section>
 
       <section className="stats">
@@ -79,6 +115,20 @@ export default function Dashboard() {
           <span className="sample-label">SAMPLE DATA</span>
         </div>
 
+        <div className="filters">
+          {["All", "Waiting", "Active", "Completed", "Failed"].map((status) => (
+            <button
+              key={status}
+              className={`filter-button ${
+                selectedStatus === status ? "selected" : ""
+              }`}
+              onClick={() => setSelectedStatus(status)}
+            >
+              {status}
+            </button>
+          ))}
+        </div>
+
         <div className="table-wrapper">
           <table>
             <thead>
@@ -91,7 +141,7 @@ export default function Dashboard() {
               </tr>
             </thead>
             <tbody>
-              {jobs.map((job) => (
+              {filteredJobs.map((job) => (
                 <tr key={job.id}>
                   <td className="job-id">{job.id}</td>
                   <td>{job.name}</td>
@@ -108,6 +158,65 @@ export default function Dashboard() {
           </table>
         </div>
       </section>
+      {isModalOpen && (
+        <div className="modal-overlay">
+          <div className="modal">
+            <div className="modal-header">
+              <div>
+                <h2>Create job</h2>
+                <p>Add a new background job to the queue.</p>
+              </div>
+
+              <button
+                className="close-button"
+                onClick={() => setIsModalOpen(false)}
+              >
+                ×
+              </button>
+            </div>
+
+            <form
+              onSubmit={(event) => {
+                event.preventDefault();
+                handleCreateJob();
+              }}
+            >
+              <label>Job type</label>
+
+              <select
+                value={jobType}
+                onChange={(event) => setJobType(event.target.value)}
+              >
+                <option value="send_email">Send order confirmation</option>
+                <option value="generate_invoice">Generate invoice</option>
+              </select>
+
+              <label>Order ID</label>
+
+              <input
+                value={orderId}
+                onChange={(event) => setOrderId(event.target.value)}
+                placeholder="e.g. ORD-1005"
+                required
+              />
+
+              <div className="modal-actions">
+                <button
+                  type="button"
+                  className="cancel-button"
+                  onClick={() => setIsModalOpen(false)}
+                >
+                  Cancel
+                </button>
+
+                <button type="submit" className="primary-button">
+                  Create job
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </main>
   );
 }
