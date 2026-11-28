@@ -1,0 +1,302 @@
+:root {
+  --background: #f5f6fc;
+  --surface: #ffffff;
+  --text-primary: #252943;
+  --text-secondary: #858ba0;
+  --border: #e9eaf2;
+
+  --purple: #7257e8;
+  --blue: #4389e8;
+  --green: #15966a;
+  --orange: #d58a20;
+  --red: #e35d68;
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  background: var(--background);
+  color: var(--text-primary);
+  font-family: Arial, sans-serif;
+}
+
+button {
+  font: inherit;
+  cursor: pointer;
+}
+
+.dashboard {
+  max-width: 1440px;
+  margin: auto;
+  padding: 40px;
+}
+
+/* Header */
+
+.topbar,
+.intro,
+.section-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.topbar {
+  padding-bottom: 28px;
+  border-bottom: 1px solid var(--border);
+}
+
+.topbar h1 {
+  font-size: 26px;
+  font-weight: 750;
+  letter-spacing: -0.8px;
+}
+
+.topbar h1 span {
+  color: var(--purple);
+}
+
+.topbar p,
+.intro p,
+.section-heading p,
+.stat-card p {
+  color: var(--text-secondary);
+  font-size: 14px;
+  margin-top: 8px;
+}
+
+.connection {
+  font-size: 13px;
+  color: var(--green);
+  background: #e8f7f0;
+  padding: 9px 13px;
+  border-radius: 20px;
+}
+
+.live-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  background: var(--green);
+  border-radius: 50%;
+  margin-right: 8px;
+}
+
+/* Dashboard intro */
+
+.intro {
+  margin: 38px 0 25px;
+}
+
+.intro h2 {
+  font-size: 25px;
+  letter-spacing: -0.5px;
+}
+
+.primary-button {
+  background: var(--purple);
+  color: white;
+  border: none;
+  padding: 12px 18px;
+  border-radius: 9px;
+  font-weight: 600;
+  transition:
+    background 0.2s,
+    transform 0.2s;
+}
+
+.primary-button:hover {
+  background: #6044d5;
+  transform: translateY(-2px);
+}
+
+/* Statistics cards */
+
+.stats {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 16px;
+}
+
+.stat-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 13px;
+  padding: 23px;
+  box-shadow: 0 2px 8px rgba(38, 43, 75, 0.025);
+  transition:
+    transform 0.2s,
+    box-shadow 0.2s;
+}
+
+.stat-card:hover {
+  transform: translateY(-3px);
+  box-shadow: 0 8px 22px rgba(38, 43, 75, 0.07);
+}
+
+.stat-card h3 {
+  font-size: 30px;
+  margin-top: 18px;
+  letter-spacing: -1px;
+}
+
+.blue {
+  color: var(--blue);
+}
+.yellow {
+  color: var(--orange);
+}
+.purple {
+  color: var(--purple);
+}
+.green {
+  color: var(--green);
+}
+.red {
+  color: var(--red);
+}
+
+/* Jobs section */
+
+.jobs-section {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  margin-top: 30px;
+  padding: 25px;
+  box-shadow: 0 2px 8px rgba(38, 43, 75, 0.025);
+}
+
+.section-heading {
+  margin-bottom: 25px;
+}
+
+.section-heading h2 {
+  font-size: 19px;
+}
+
+.sample-label {
+  font-size: 10px;
+  letter-spacing: 1px;
+  color: var(--orange);
+  background: #fff5e5;
+  border: 1px solid #f6dfb6;
+  padding: 7px 10px;
+  border-radius: 6px;
+}
+
+/* Jobs table */
+
+.table-wrapper {
+  overflow-x: auto;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+th {
+  color: var(--text-secondary);
+  font-weight: 600;
+  padding: 15px 14px;
+  background: #fafaff;
+  border-bottom: 1px solid var(--border);
+}
+
+td {
+  padding: 18px 14px;
+  border-bottom: 1px solid #f0f0f5;
+}
+
+tbody tr {
+  transition: background 0.2s;
+}
+
+tbody tr:hover {
+  background: #faf9ff;
+}
+
+tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.job-id {
+  color: var(--purple);
+  font-family: monospace;
+}
+
+/* Job status badges */
+
+.status {
+  display: inline-block;
+  padding: 6px 11px;
+  border-radius: 20px;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.completed {
+  background: #e6f6ef;
+  color: #15966a;
+}
+
+.active {
+  background: #f0ecff;
+  color: #7257e8;
+}
+
+.waiting {
+  background: #fff4df;
+  color: #c17a12;
+}
+
+.failed {
+  background: #fdebed;
+  color: #dc5260;
+}
+
+/* Responsive layout */
+
+@media (max-width: 1000px) {
+  .stats {
+    grid-template-columns: repeat(3, 1fr);
+  }
+}
+
+@media (max-width: 700px) {
+  .dashboard {
+    padding: 22px;
+  }
+
+  .stats {
+    grid-template-columns: repeat(2, 1fr);
+  }
+
+  .topbar,
+  .intro {
+    gap: 15px;
+  }
+}
+
+@media (max-width: 450px) {
+  .stats {
+    grid-template-columns: 1fr;
+  }
+
+  .topbar,
+  .intro {
+    align-items: flex-start;
+  }
+
+  .topbar {
+    flex-direction: column;
+  }
+}
