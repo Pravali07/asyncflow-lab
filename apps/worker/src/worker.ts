@@ -1,1 +1,43 @@
-console.log("AsyncFlow Worker starting...");
+import { Worker } from "bullmq";
+import { Redis } from "ioredis";
+import { redisConnection } from "@asyncflow/shared";
+
+const redis = new Redis({
+  ...redisConnection,
+  maxRetriesPerRequest: null,
+});
+
+const emailWorker = new Worker(
+  "email",
+  async (job) => {
+    console.log("Processing email job:", job.id);
+
+    const { to, subject } = job.data;
+
+    console.log(`Sending email to: ${to}`);
+    console.log(`Subject: ${subject}`);
+
+    // Simulate email processing
+    await new Promise((resolve) => setTimeout(resolve, 2000));
+
+    console.log(`Email successfully processed: ${job.id}`);
+
+    return {
+      success: true,
+      recipient: to,
+    };
+  },
+  {
+    connection: redis,
+  },
+);
+
+emailWorker.on("completed", (job) => {
+  console.log(`Job ${job.id} completed successfully`);
+});
+
+emailWorker.on("failed", (job, error) => {
+  console.error(`Job ${job?.id} failed:`, error);
+});
+
+console.log("Email worker is listening for jobs...");

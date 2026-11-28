@@ -3,6 +3,8 @@
   "version": "1.0.0",
   "main": "index.js",
   "scripts": {
+    "dev": "tsx watch src/server.ts",
+    "build": "tsc -p tsconfig.json",
     "test": "echo \"Error: no test specified\" && exit 1"
   },
   "keywords": [],
@@ -10,5 +12,14 @@
   "license": "ISC",
   "description": "",
   "private": "true",
-  "type": "module"
+  "type": "module",
+  "dependencies": {
+    "@asyncflow/shared": "^1.0.0",
+    "bullmq": "^6.7.10",
+    "express": "^5.3.0",
+    "ioredis": "^6.1.0"
+  },
+  "devDependencies": {
+    "@types/express": "^5.0.6"
+  }
 }
