@@ -1,0 +1,17 @@
+{
+  "name": "asyncflow-lab",
+  "version": "1.0.0",
+  "private": true,
+  "workspaces": [
+    "apps/api",
+    "apps/worker",
+    "apps/web",
+    "packages/shared"
+  ],
+  "scripts": {
+    "test": "echo \"No tests configured yet\""
+  },
+  "devDependencies": {
+    "typescript": "^7.0.2"
+  }
+}
