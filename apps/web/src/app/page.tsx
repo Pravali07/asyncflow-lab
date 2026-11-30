@@ -23,16 +23,21 @@ type JobGroups = {
   failed: Job[];
 };
 
+type WorkerEvent = {
+  id: string;
+  jobId: string;
+  timestamp: string;
+  event: string;
+  message: string;
+  level: "info" | "success" | "warning" | "error";
+};
+
 const emptyGroups: JobGroups = {
   waiting: [],
   active: [],
   completed: [],
   failed: [],
 };
-
-function formatDate(timestamp: number) {
-  return new Date(timestamp).toLocaleString("en-IN");
-}
 
 function JobCard({
   job,
@@ -44,32 +49,84 @@ function JobCard({
   onClick: () => void;
 }) {
   return (
-    <button
-      className={`job-card ${selected ? "job-card-selected" : ""}`}
-      onClick={onClick}
-    >
-      <div className="job-card-top">
-        <span className="job-id">#{job.id}</span>
-        <span className={`status-pill ${job.status}`}>{job.status}</span>
-      </div>
+    <div className={`job-card-wrapper ${selected ? "expanded" : ""}`}>
+      <button
+        className={`job-card ${selected ? "job-card-selected" : ""}`}
+        onClick={onClick}
+        aria-expanded={selected}
+      >
+        <div className="job-card-top">
+          <span className="job-id">#{job.id}</span>
+          <span className={`status-pill ${job.status}`}>{job.status}</span>
+        </div>
 
-      <h4>{job.name}</h4>
-      <p className="job-recipient">{job.data?.to ?? "No recipient"}</p>
+        <h4>{job.name}</h4>
+        <p className="job-recipient">{job.data?.to ?? "No recipient"}</p>
 
-      <div className="job-card-bottom">
-        <span>Attempt {job.attemptsMade}</span>
-        <span>{new Date(job.createdAt).toLocaleTimeString()}</span>
-      </div>
+        <div className="job-card-bottom">
+          <span>Attempt {job.attemptsMade}</span>
+          <span>{new Date(job.createdAt).toLocaleTimeString()}</span>
+        </div>
 
-      {job.status === "active" && (
-        <div className="processing-indicator">
-          <span />
-          Worker is processing
+        {job.status === "active" && (
+          <div className="processing-indicator">
+            <span />
+            Worker is processing
+          </div>
+        )}
+
+        {job.failedReason && <p className="job-failure">{job.failedReason}</p>}
+
+        <div className="expand-indicator">
+          {selected ? "− Hide details" : "+ View details"}
+        </div>
+      </button>
+
+      {selected && (
+        <div className="job-expanded-details">
+          <div className="expanded-detail">
+            <span>Job ID</span>
+            <strong>#{job.id}</strong>
+          </div>
+
+          <div className="expanded-detail">
+            <span>Recipient</span>
+            <strong>{job.data?.to ?? "—"}</strong>
+          </div>
+
+          <div className="expanded-detail">
+            <span>Subject</span>
+            <strong>{job.data?.subject ?? "—"}</strong>
+          </div>
+
+          <div className="expanded-detail">
+            <span>Attempts made</span>
+            <strong>{job.attemptsMade}</strong>
+          </div>
+
+          <div className="expanded-detail">
+            <span>Created at</span>
+            <strong>{new Date(job.createdAt).toLocaleString("en-IN")}</strong>
+          </div>
+
+          <div className="expanded-detail">
+            <span>Processed at</span>
+            <strong>
+              {job.processedAt
+                ? new Date(job.processedAt).toLocaleString("en-IN")
+                : "Not started"}
+            </strong>
+          </div>
+
+          {job.failedReason && (
+            <div className="expanded-failure">
+              <span>Failure reason</span>
+              <strong>{job.failedReason}</strong>
+            </div>
+          )}
         </div>
       )}
-
-      {job.failedReason && <p className="job-failure">{job.failedReason}</p>}
-    </button>
+    </div>
   );
 }
 
@@ -113,12 +170,128 @@ function JobColumn({
               key={job.id}
               job={job}
               selected={selectedJobId === job.id}
-              onClick={() => onSelect(job.id)}
+              onClick={() => onSelect(selectedJobId === job.id ? "" : job.id)}
             />
           ))
         )}
       </div>
     </section>
+  );
+}
+
+function WorkerTerminal({
+  events,
+  connected,
+}: {
+  events: WorkerEvent[];
+  connected: boolean;
+}) {
+  return (
+    <section className="terminal-section">
+      <div className="panel-heading terminal-panel-heading">
+        <div>
+          <div className="eyebrow">WORKER OBSERVABILITY</div>
+          <h2>Live Worker Terminal</h2>
+          <p>Real-time events from the processing pipeline.</p>
+        </div>
+
+        <div className={`connection ${connected ? "connected" : ""}`}>
+          <span />
+          {connected ? "Live" : "Connecting"}
+        </div>
+      </div>
+
+      <div className="terminal-window">
+        <div className="terminal-header">
+          <div className="terminal-dots">
+            <span />
+            <span />
+            <span />
+          </div>
+          <span>asyncflow-worker</span>
+          <span className="terminal-header-label">SSE STREAM</span>
+        </div>
+
+        <div className="terminal-body">
+          {events.length === 0 ? (
+            <div className="terminal-empty">
+              <span className="terminal-cursor">▍</span>
+              <p>Waiting for worker events...</p>
+              <small>Events will appear here as jobs are processed.</small>
+            </div>
+          ) : (
+            events.map((event) => (
+              <div className="terminal-line" key={event.id}>
+                <span className="terminal-time">
+                  {new Date(event.timestamp).toLocaleTimeString()}
+                </span>
+
+                <span className={`terminal-level ${event.level}`}>
+                  {event.level.toUpperCase()}
+                </span>
+
+                <span className="terminal-message">
+                  <span className="terminal-job-id">[{event.jobId}]</span>{" "}
+                  {event.message}
+                </span>
+              </div>
+            ))
+          )}
+        </div>
+
+        <div className="terminal-footer">
+          <span className="terminal-footer-dot" />
+          {connected
+            ? "Listening for queue events"
+            : "Reconnecting to event stream"}
+          <span className="terminal-event-count">{events.length} events</span>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function Metric({
+  label,
+  value,
+  color,
+}: {
+  label: string;
+  value: number;
+  color: string;
+}) {
+  return (
+    <article className="metric-card">
+      <span>{label}</span>
+      <strong className={`metric-${color}`}>{value}</strong>
+    </article>
+  );
+}
+
+function ArchitectureNode({
+  icon,
+  title,
+  subtitle,
+}: {
+  icon: string;
+  title: string;
+  subtitle: string;
+}) {
+  return (
+    <div className="architecture-node">
+      <span>{icon}</span>
+      <strong>{title}</strong>
+      <small>{subtitle}</small>
+    </div>
+  );
+}
+
+function Detail({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="detail-item">
+      <span>{label}</span>
+      <strong>{value}</strong>
+    </div>
   );
 }
 
@@ -132,6 +305,8 @@ export default function Dashboard() {
   const [creating, setCreating] = useState(false);
   const [connected, setConnected] = useState(false);
   const [error, setError] = useState("");
+  const [workerEvents, setWorkerEvents] = useState<WorkerEvent[]>([]);
+  const [eventsConnected, setEventsConnected] = useState(false);
 
   const fetchJobs = useCallback(async () => {
     try {
@@ -163,14 +338,37 @@ export default function Dashboard() {
     return () => clearInterval(interval);
   }, [fetchJobs]);
 
-  const allJobs = [
-    ...groups.waiting,
-    ...groups.active,
-    ...groups.completed,
-    ...groups.failed,
-  ];
+  useEffect(() => {
+    const eventSource = new EventSource(`${API_URL}/events`);
 
-  const selectedJob = allJobs.find((job) => job.id === selectedJobId);
+    eventSource.onopen = () => {
+      setEventsConnected(true);
+    };
+
+    eventSource.onmessage = (event) => {
+      try {
+        const workerEvent: WorkerEvent = JSON.parse(event.data);
+
+        if (workerEvent.event === "connected") return;
+        if (!workerEvent.id) return;
+
+        setWorkerEvents((previousEvents) =>
+          [...previousEvents, workerEvent].slice(-100),
+        );
+      } catch {
+        console.error("Unable to parse worker event:", event.data);
+      }
+    };
+
+    eventSource.onerror = () => {
+      setEventsConnected(false);
+    };
+
+    return () => {
+      eventSource.close();
+      setEventsConnected(false);
+    };
+  }, []);
 
   async function handleCreateJob(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -238,13 +436,14 @@ export default function Dashboard() {
         </div>
       </header>
 
-      <main className="dashboard-content">
+      <div className="dashboard-content">
         <section className="welcome-section">
           <div>
             <div className="eyebrow">QUEUE MONITORING</div>
             <h2>Background jobs</h2>
             <p>Watch your jobs move through the processing infrastructure.</p>
           </div>
+
           <button className="button button-secondary" onClick={fetchJobs}>
             ↻ Refresh
           </button>
@@ -272,60 +471,73 @@ export default function Dashboard() {
           <Metric label="Failed" value={groups.failed.length} color="red" />
         </section>
 
-        <section className="flow-section">
-          <div className="section-heading">
-            <div>
-              <div className="eyebrow">LIVE QUEUE ACTIVITY</div>
-              <h2>Job processing flow</h2>
-              <p>Jobs are grouped by their actual BullMQ state.</p>
+        {/* Side-by-side monitoring panels */}
+        <section className="monitor-grid">
+          <section className="flow-section">
+            <div className="panel-heading">
+              <div>
+                <div className="eyebrow">LIVE QUEUE ACTIVITY</div>
+                <h2>Job processing flow</h2>
+                <p>Jobs grouped by their actual BullMQ state.</p>
+              </div>
+
+              <div className="live-label">
+                <span />
+                Live
+              </div>
             </div>
-            <div className="live-label">
-              <span />
-              Refreshing every 1.5 seconds
+
+            <div className="flow-columns">
+              <JobColumn
+                title="Queue"
+                subtitle="Waiting"
+                jobs={groups.waiting}
+                variant="waiting-column"
+                selectedJobId={selectedJobId}
+                onSelect={setSelectedJobId}
+              />
+
+              <JobColumn
+                title="Worker"
+                subtitle="Processing"
+                jobs={groups.active}
+                variant="active-column"
+                selectedJobId={selectedJobId}
+                onSelect={setSelectedJobId}
+              />
+
+              <JobColumn
+                title="Completed"
+                subtitle="Successful"
+                jobs={groups.completed}
+                variant="completed-column"
+                selectedJobId={selectedJobId}
+                onSelect={setSelectedJobId}
+              />
+
+              <JobColumn
+                title="Failed"
+                subtitle="Requires attention"
+                jobs={groups.failed}
+                variant="failed-column"
+                selectedJobId={selectedJobId}
+                onSelect={setSelectedJobId}
+              />
             </div>
-          </div>
 
-          <div className="flow-columns">
-            <JobColumn
-              title="Queue"
-              subtitle="Waiting for a worker"
-              jobs={groups.waiting}
-              variant="waiting-column"
-              selectedJobId={selectedJobId}
-              onSelect={setSelectedJobId}
-            />
+            <div className="flow-panel-footer">
+              <span className="footer-indicator" />
+              Queue state refreshes every 1.5 seconds
+            </div>
+          </section>
 
-            <JobColumn
-              title="Worker"
-              subtitle="Currently processing"
-              jobs={groups.active}
-              variant="active-column"
-              selectedJobId={selectedJobId}
-              onSelect={setSelectedJobId}
-            />
-
-            <JobColumn
-              title="Completed"
-              subtitle="Successfully processed"
-              jobs={groups.completed}
-              variant="completed-column"
-              selectedJobId={selectedJobId}
-              onSelect={setSelectedJobId}
-            />
-
-            <JobColumn
-              title="Failed"
-              subtitle="Requires attention"
-              jobs={groups.failed}
-              variant="failed-column"
-              selectedJobId={selectedJobId}
-              onSelect={setSelectedJobId}
-            />
-          </div>
+          <WorkerTerminal events={workerEvents} connected={eventsConnected} />
         </section>
 
+        {loading && <p className="loading-message">Loading queue data...</p>}
+
         <section className="architecture-section">
-          <div className="section-heading">
+          <div className="panel-heading">
             <div>
               <div className="eyebrow">INFRASTRUCTURE</div>
               <h2>System architecture</h2>
@@ -352,61 +564,13 @@ export default function Dashboard() {
             </div>
             <ArchitectureNode icon="⚙" title="Worker" subtitle="Consumer" />
           </div>
+
           <p className="architecture-note">
-            Component topology is shown here. Live component health and event
-            streaming will be connected in the backend reliability milestones.
+            Next.js communicates with the API, while BullMQ coordinates
+            background processing through Redis.
           </p>
         </section>
-
-        {selectedJob && (
-          <section className="details-panel">
-            <div className="section-heading">
-              <div>
-                <div className="eyebrow">JOB INSPECTOR</div>
-                <h2>Job #{selectedJob.id}</h2>
-                <p>Details retrieved from BullMQ.</p>
-              </div>
-              <span className={`status-pill ${selectedJob.status}`}>
-                {selectedJob.status}
-              </span>
-            </div>
-
-            <div className="details-grid">
-              <Detail label="Job name" value={selectedJob.name} />
-              <Detail label="Recipient" value={selectedJob.data?.to ?? "—"} />
-              <Detail
-                label="Subject"
-                value={selectedJob.data?.subject ?? "—"}
-              />
-              <Detail
-                label="Attempts"
-                value={String(selectedJob.attemptsMade)}
-              />
-              <Detail
-                label="Created"
-                value={new Date(selectedJob.createdAt).toLocaleString("en-IN")}
-              />
-              <Detail
-                label="Processed"
-                value={
-                  selectedJob.processedAt
-                    ? new Date(selectedJob.processedAt).toLocaleString("en-IN")
-                    : "Not started"
-                }
-              />
-            </div>
-
-            {selectedJob.failedReason && (
-              <div className="failure-reason">
-                <strong>Failure reason</strong>
-                <p>{selectedJob.failedReason}</p>
-              </div>
-            )}
-          </section>
-        )}
-
-        {loading && <p className="loading-message">Loading queue data...</p>}
-      </main>
+      </div>
 
       {modalOpen && (
         <div className="modal-backdrop">
@@ -417,6 +581,7 @@ export default function Dashboard() {
                 <h2>Create email job</h2>
                 <p>Submit a new job to the Redis queue.</p>
               </div>
+
               <button
                 type="button"
                 className="close-button"
@@ -451,6 +616,7 @@ export default function Dashboard() {
               >
                 Cancel
               </button>
+
               <button
                 type="submit"
                 className="button button-primary"
@@ -467,49 +633,5 @@ export default function Dashboard() {
         AsyncFlow Lab · Built with BullMQ, Redis and Node.js
       </footer>
     </main>
-  );
-}
-
-function Metric({
-  label,
-  value,
-  color,
-}: {
-  label: string;
-  value: number;
-  color: string;
-}) {
-  return (
-    <article className="metric-card">
-      <span>{label}</span>
-      <strong className={`metric-${color}`}>{value}</strong>
-    </article>
-  );
-}
-
-function ArchitectureNode({
-  icon,
-  title,
-  subtitle,
-}: {
-  icon: string;
-  title: string;
-  subtitle: string;
-}) {
-  return (
-    <div className="architecture-node">
-      <span>{icon}</span>
-      <strong>{title}</strong>
-      <small>{subtitle}</small>
-    </div>
-  );
-}
-
-function Detail({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="detail-item">
-      <span>{label}</span>
-      <strong>{value}</strong>
-    </div>
   );
 }

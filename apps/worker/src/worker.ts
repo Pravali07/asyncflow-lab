@@ -20,6 +20,15 @@ const emailWorker = new Worker(
     // Simulate email processing
     await new Promise((resolve) => setTimeout(resolve, 2000));
 
+    if (to === "retry-test@example.com" && job.attemptsMade < 2) {
+      console.log(`Simulated failure on attempt ${job.attemptsMade + 1}`);
+      throw new Error("Temporary email service unavailable");
+    }
+
+    if (to === "failure-test@example.com") {
+      throw new Error("Failed to send email");
+    }
+
     console.log(`Email successfully processed: ${job.id}`);
 
     return {

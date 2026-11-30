@@ -1,7 +1,8 @@
-import express from "express";
-import { emailQueue } from "./queue.js";
+import express, { type Response } from "express";
+import { emailQueue, emailQueueEvents } from "./queue.js";
 import { emailJobSchema } from "./schemas/email-job.schema.js";
 import cors from "cors";
+import { randomUUID } from "node:crypto";
 
 const app = express();
 const PORT = 4000;
@@ -13,12 +14,66 @@ app.use(
 );
 
 app.use(express.json());
+const clients = new Set<Response>();
+type WorkerEventLevel = "info" | "success" | "warning" | "error";
+
+function broadcastEvent(
+  event: string,
+  jobId: string,
+  message: string,
+  level: WorkerEventLevel,
+) {
+  const payload = {
+    id: randomUUID(),
+    jobId,
+    timestamp: new Date().toISOString(),
+    event,
+    message,
+    level,
+  };
+
+  for (const client of clients) {
+    client.write(`data: ${JSON.stringify(payload)}\n\n`);
+  }
+}
 
 app.get("/health", (req, res) => {
   res.json({
     status: "healthy",
     service: "asyncflow-api",
   });
+});
+
+app.get("/events", (req, res) => {
+  res.setHeader("Content-Type", "text/event-stream");
+  res.setHeader("Cache-Control", "no-cache");
+  res.setHeader("Connection", "keep-alive");
+
+  res.flushHeaders();
+
+  clients.add(res);
+
+  res.write(
+    `data: ${JSON.stringify({
+      id: randomUUID(),
+      event: "connected",
+      message: "Connected to AsyncFlow event stream",
+      timestamp: new Date().toISOString(),
+      level: "success",
+    })}\n\n`,
+  );
+
+  const heartbeat = setInterval(() => {
+    res.write(": keep-alive\n\n");
+  }, 25000);
+
+  req.on("close", () => {
+    clearInterval(heartbeat);
+    clients.delete(res);
+    console.log("SSE client disconnected");
+  });
+
+  console.log("New SSE client connected");
 });
 
 app.post("/jobs/email", async (req, res) => {
@@ -51,7 +106,6 @@ app.post("/jobs/email", async (req, res) => {
     });
   }
 });
-
 
 app.get("/jobs", async (req, res) => {
   try {
@@ -100,7 +154,56 @@ app.get("/jobs", async (req, res) => {
   }
 });
 
-
 app.listen(PORT, () => {
   console.log(`API server running on http://localhost:${PORT}`);
+});
+
+emailQueueEvents.on("waiting", ({ jobId }) => {
+  console.log(`Job ${jobId} is now waiting`);
+
+  broadcastEvent("waiting", jobId, `Job ${jobId} added to queue`, "info");
+});
+
+emailQueueEvents.on("active", ({ jobId }) => {
+  console.log(`Job ${jobId} is now active`);
+
+  broadcastEvent("active", jobId, `Job ${jobId} is being processed`, "info");
+});
+
+emailQueueEvents.on("completed", ({ jobId }) => {
+  console.log(`Job ${jobId} has been completed`);
+
+  broadcastEvent(
+    "completed",
+    jobId,
+    `Job ${jobId} completed successfully`,
+    "success",
+  );
+});
+
+emailQueueEvents.on("failed", ({ jobId, failedReason }) => {
+  console.log(`Job ${jobId} has failed with reason: ${failedReason}`);
+
+  broadcastEvent(
+    "failed",
+    jobId,
+    `Job ${jobId} failed: ${failedReason}`,
+    "error",
+  );
+});
+
+emailQueueEvents.on("delayed", ({ jobId }) => {
+  console.log(`Job ${jobId} is now delayed`);
+
+  broadcastEvent("delayed", jobId, `Job ${jobId} retry scheduled`, "warning");
+});
+
+emailQueueEvents.on("stalled", ({ jobId }) => {
+  console.log(`Job ${jobId} has stalled`);
+
+  broadcastEvent("stalled", jobId, `Job ${jobId} stalled`, "warning");
+});
+
+emailQueueEvents.on("error", (error) => {
+  console.error("Queue event error:", error);
 });
