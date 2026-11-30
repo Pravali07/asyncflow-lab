@@ -5,8 +5,8 @@ export default function Dashboard() {
   const [selectedStatus, setSelectedStatus] = useState("All");
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [jobList, setJobList] = useState([]);
-  const [jobType, setJobType] = useState("send_email");
-  const [orderId, setOrderId] = useState("");
+  const [to, setTo] = useState("");
+  const [subject, setSubject] = useState("");
 
   useEffect(() => {
     async function fetchJobs() {
@@ -19,24 +19,46 @@ export default function Dashboard() {
     fetchJobs();
   }, []);
 
-  function handleCreateJob() {
-    if (!orderId.trim()) return;
+  async function handleCreateJob() {
+    if (!to.trim() || !subject.trim()) return;
 
-    const newJob = {
-      id: `job_${Date.now()}`,
-      name:
-        jobType === "send_email"
-          ? "Send order confirmation"
-          : "Generate invoice",
-      status: "Waiting",
-      attempts: 0,
-      created: "Just now",
-    };
+    try {
+      const response = await fetch(
+        `${process.env.NEXT_PUBLIC_API_URL}/jobs/email`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({ to, subject }),
+        },
+      );
 
-    setJobList((previousJobs) => [newJob, ...previousJobs]);
-    setSelectedStatus("All");
-    setOrderId("");
-    setIsModalOpen(false);
+      const result = await response.json();
+
+      if (!response.ok) {
+        throw new Error(result.message || "Failed to create job");
+      }
+
+      // Fetch the latest jobs from the backend
+      const jobsResponse = await fetch(
+        `${process.env.NEXT_PUBLIC_API_URL}/jobs`,
+      );
+
+      if (!jobsResponse.ok) {
+        throw new Error("Failed to refresh jobs");
+      }
+
+      const jobs = await jobsResponse.json();
+
+      setJobList(jobs);
+      setSelectedStatus("All");
+      setTo("");
+      setSubject("");
+      setIsModalOpen(false);
+    } catch (error) {
+      console.error("Failed to create job:", error);
+    }
   }
 
   const stats = [
@@ -177,22 +199,20 @@ export default function Dashboard() {
                 handleCreateJob();
               }}
             >
-              <label>Job type</label>
-
-              <select
-                value={jobType}
-                onChange={(event) => setJobType(event.target.value)}
-              >
-                <option value="send_email">Send order confirmation</option>
-                <option value="generate_invoice">Generate invoice</option>
-              </select>
-
-              <label>Order ID</label>
-
+              <label>Email address</label>
               <input
-                value={orderId}
-                onChange={(event) => setOrderId(event.target.value)}
-                placeholder="e.g. ORD-1005"
+                type="email"
+                value={to}
+                onChange={(event) => setTo(event.target.value)}
+                placeholder="e.g. user@example.com"
+                required
+              />
+
+              <label>Subject</label>
+              <input
+                value={subject}
+                onChange={(event) => setSubject(event.target.value)}
+                placeholder="e.g. Welcome to AsyncFlow"
                 required
               />
 

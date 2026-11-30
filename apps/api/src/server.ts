@@ -41,7 +41,7 @@ app.post("/jobs/email", async (req, res) => {
 
     res.status(201).json({
       message: "Email job added successfully",
-      jobId: job.id,
+      id: job.id,
     });
   } catch (error) {
     console.error("Failed to add email job:", error);
