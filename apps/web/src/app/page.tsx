@@ -1,50 +1,23 @@
 "use client";
-import { useState } from "react";
-const stats = [
-  { label: "Total Jobs", value: "1,284", color: "blue" },
-  { label: "Waiting", value: "42", color: "yellow" },
-  { label: "Active", value: "12", color: "purple" },
-  { label: "Completed", value: "1,190", color: "green" },
-  { label: "Failed", value: "40", color: "red" },
-];
-
-const jobs = [
-  {
-    id: "job_1001",
-    name: "Send order confirmation",
-    status: "Completed",
-    attempts: 1,
-    created: "10:42 AM",
-  },
-  {
-    id: "job_1002",
-    name: "Generate invoice",
-    status: "Active",
-    attempts: 2,
-    created: "10:43 AM",
-  },
-  {
-    id: "job_1003",
-    name: "Update inventory",
-    status: "Waiting",
-    attempts: 0,
-    created: "10:44 AM",
-  },
-  {
-    id: "job_1004",
-    name: "Send shipping notification",
-    status: "Failed",
-    attempts: 3,
-    created: "10:45 AM",
-  },
-];
+import { useEffect, useState } from "react";
 
 export default function Dashboard() {
   const [selectedStatus, setSelectedStatus] = useState("All");
   const [isModalOpen, setIsModalOpen] = useState(false);
-  const [jobList, setJobList] = useState(jobs);
+  const [jobList, setJobList] = useState([]);
   const [jobType, setJobType] = useState("send_email");
   const [orderId, setOrderId] = useState("");
+
+  useEffect(() => {
+    async function fetchJobs() {
+      const response = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/jobs`);
+
+      const data = await response.json();
+      setJobList(data);
+    }
+
+    fetchJobs();
+  }, []);
 
   function handleCreateJob() {
     if (!orderId.trim()) return;
@@ -65,6 +38,30 @@ export default function Dashboard() {
     setOrderId("");
     setIsModalOpen(false);
   }
+
+  const stats = [
+    { label: "Total Jobs", value: jobList.length, color: "blue" },
+    {
+      label: "Waiting",
+      value: jobList.filter((job) => job.status === "waiting").length,
+      color: "yellow",
+    },
+    {
+      label: "Active",
+      value: jobList.filter((job) => job.status === "active").length,
+      color: "purple",
+    },
+    {
+      label: "Completed",
+      value: jobList.filter((job) => job.status === "completed").length,
+      color: "green",
+    },
+    {
+      label: "Failed",
+      value: jobList.filter((job) => job.status === "failed").length,
+      color: "red",
+    },
+  ];
 
   const filteredJobs =
     selectedStatus === "All"
@@ -112,7 +109,6 @@ export default function Dashboard() {
             <h2>Recent jobs</h2>
             <p>Latest background processing activity</p>
           </div>
-          <span className="sample-label">SAMPLE DATA</span>
         </div>
 
         <div className="filters">
@@ -150,8 +146,8 @@ export default function Dashboard() {
                       {job.status}
                     </span>
                   </td>
-                  <td>{job.attempts}</td>
-                  <td>{job.created}</td>
+                  <td>{job.attemptsMade}</td>
+                  <td>{new Date(job.createdAt).toLocaleString()}</td>
                 </tr>
               ))}
             </tbody>
