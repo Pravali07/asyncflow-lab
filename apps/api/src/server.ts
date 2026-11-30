@@ -52,30 +52,45 @@ app.post("/jobs/email", async (req, res) => {
   }
 });
 
+
 app.get("/jobs", async (req, res) => {
   try {
-    const jobs = await emailQueue.getJobs(
-      ["waiting", "active", "completed", "failed"],
-      0,
-      49,
-      true,
-    );
+    const [waiting, active, completed, failed] = await Promise.all([
+      emailQueue.getJobs(["waiting", "delayed"], 0, 49, true),
+      emailQueue.getJobs(["active"], 0, 49, true),
+      emailQueue.getJobs(["completed"], 0, 49, true),
+      emailQueue.getJobs(["failed"], 0, 49, true),
+    ]);
 
-    const jobDetails = await Promise.all(
-      jobs.map(async (job) => ({
-        id: job.id,
-        name: job.name,
-        data: job.data,
-        status: await job.getState(),
-        attemptsMade: job.attemptsMade,
-        createdAt: job.timestamp,
-        processedAt: job.processedOn,
-        finishedAt: job.finishedOn,
-        failedReason: job.failedReason,
-      })),
-    );
+    const serializeJobs = async (jobs: typeof waiting) =>
+      Promise.all(
+        jobs.map(async (job) => ({
+          id: job.id,
+          name: job.name,
+          data: job.data,
+          status: await job.getState(),
+          attemptsMade: job.attemptsMade,
+          createdAt: job.timestamp,
+          processedAt: job.processedOn,
+          finishedAt: job.finishedOn,
+          failedReason: job.failedReason,
+        })),
+      );
 
-    res.json(jobDetails);
+    const [waitingJobs, activeJobs, completedJobs, failedJobs] =
+      await Promise.all([
+        serializeJobs(waiting),
+        serializeJobs(active),
+        serializeJobs(completed),
+        serializeJobs(failed),
+      ]);
+
+    res.json({
+      waiting: waitingJobs,
+      active: activeJobs,
+      completed: completedJobs,
+      failed: failedJobs,
+    });
   } catch (error) {
     console.error("Failed to fetch jobs:", error);
 
@@ -84,6 +99,7 @@ app.get("/jobs", async (req, res) => {
     });
   }
 });
+
 
 app.listen(PORT, () => {
   console.log(`API server running on http://localhost:${PORT}`);
