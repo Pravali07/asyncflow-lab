@@ -11,7 +11,10 @@ It currently models an asynchronous email-processing workflow. The email operati
 - Retry configuration with 3 attempts and exponential backoff (1-second base delay)
 - Test scenarios for transient failures and permanent failures
 - Queue lifecycle events using BullMQ `QueueEvents`
-- Server-Sent Events (SSE) endpoint for streaming queue events to the dashboard
+- Server-Sent Events (SSE) endpoint for streaming queue and idempotency events to the dashboard
+- Redis-backed idempotency protection for email job creation
+- Live idempotency execution visualizer showing request stages, key, fingerprint, job ID, and outcome
+- Editable idempotency key in the dashboard for repeat-request testing
 - Next.js dashboard showing live job states, job details, and a worker event terminal
 - Docker Compose setup for local Redis
 
@@ -165,7 +168,7 @@ Open [http://localhost:3000](http://localhost:3000).
 | GET | `/health` | API health check |
 | POST | `/jobs/email` | Validate and enqueue an email job |
 | GET | `/jobs` | Retrieve jobs grouped by queue state |
-| GET | `/events` | Open an SSE connection for queue lifecycle events |
+| GET | `/events` | Open an SSE connection for queue lifecycle and idempotency events |
 
 ### Create an email job
 
@@ -178,6 +181,43 @@ curl -X POST http://localhost:4000/jobs/email \
 ```
 
 The API returns the created job ID. The worker then picks up and processes the job asynchronously.
+
+### Idempotency behavior
+
+The `POST /jobs/email` endpoint requires an `Idempotency-Key` header. The API calculates a SHA-256 fingerprint from the validated `to` and `subject` values.
+
+Example:
+
+```bash
+curl -X POST http://localhost:4000/jobs/email \
+  -H "Content-Type: application/json" \
+  -H "Idempotency-Key: email-request-001" \
+  -d '{"to":"user@example.com","subject":"Welcome to AsyncFlow"}'
+```
+
+A new request returns **201 Created** and a BullMQ-generated job ID. The job ID is generated independently; it is not set to the idempotency key.
+
+The API reserves a key in Redis using `SET NX EX`. The initial record contains a `PROCESSING` status, request fingerprint, and ownership token. After adding the BullMQ job, a Lua script checks the token before updating the record to `CREATED` and storing the generated job ID.
+
+| Request | API response | Behavior |
+| --- | --- | --- |
+| New key | `201 Created` | Reserve the key, create a BullMQ job, and store its job ID |
+| Same key + same payload, original job exists | `200 OK` | Return the original job; do not enqueue another job |
+| Same key + different payload | `409 Conflict` | Reject reuse of the key with a different request fingerprint |
+| Same key while original request is processing | `409 Conflict` | Report that the request is still processing |
+
+A different idempotency key represents a different logical request, even if its payload is identical.
+
+#### Test idempotency from the dashboard
+
+The Create Job modal includes an editable idempotency key for local testing:
+
+1. Enter a key and payload, then create a job. Expect **201** and a new job ID.
+2. Submit the same key and exactly the same payload again. Expect **200** and the same original job ID.
+3. Keep the key but change the recipient or subject. Expect **409 Conflict**.
+4. Use a new key to test a separate logical request.
+
+The Idempotency Execution visualizer receives real backend events over SSE. It displays the request, fingerprint, Redis, BullMQ, and response stages sequentially so the trace can be observed, then clears the displayed result after a short pause. The editable key is a development/testing aid; a real client should generate a key once per logical operation and reuse it when retrying that operation.
 
 ### Exercise failure and retry scenarios
 
@@ -200,6 +240,8 @@ The dashboard currently provides:
 - Job inspection, including recipient, subject, attempts, and timestamps
 - Queue state refresh through the jobs API
 - A Live Worker Terminal displaying lifecycle events streamed from the API over SSE
+- An Idempotency Execution visualizer showing real request-stage events, key, fingerprint, job ID, and outcome
+- An editable idempotency key in the Create Job modal for duplicate and conflict testing
 - Connection status for the SSE stream
 - A visual overview of the API, Redis/BullMQ queue, and worker architecture
 
@@ -211,11 +253,10 @@ The next areas to implement and verify are:
 
 1. Queue-wide metrics and accurate counts independent of the dashboard's recent-job lists
 2. Failure handling, job retention, and controlled manual retry
-3. Idempotency and duplicate enqueue protection
-4. Worker concurrency and throughput experiments
-5. Graceful shutdown, stalled-job detection, and worker crash recovery
-6. Automated tests for queue behavior, retries, and API contracts
-7. Structured logging, improved observability, and architecture documentation
+3. Worker concurrency and throughput experiments
+4. Graceful shutdown, stalled-job detection, and worker crash recovery
+5. Automated tests for queue behavior, retries, idempotency, and API contracts
+6. Structured logging, improved observability, and architecture documentation
 
 After the core reliability workflow is complete, the project may be extended with a local SMTP testing service, persistent order data, and payment-provider test workflows.
 
@@ -223,5 +264,10 @@ After the core reliability workflow is complete, the project may be extended wit
 
 - Redis is used by BullMQ for queue coordination; it is not the application's relational database.
 - The API and worker are separate long-running processes. Starting the API alone does not execute queued jobs; the worker must also be running.
-- Background jobs may be attempted more than once. The current project is intended to explore how to make processing safe under retries and recovery.
+- Background jobs may be attempted more than once. The project explores how to make job submission and processing safer under retries and recovery.
+- Redis idempotency records currently expire after **60 seconds**. After expiry, the same key can be treated as a new request; this is a short-lived learning setup, not durable idempotency storage.
+- Redis and BullMQ do not share a transaction. If the process fails after adding a BullMQ job but before updating the Redis record, the record may remain in `PROCESSING` until it expires even though the job was created. There is no complete recovery/reconciliation workflow for this case yet.
+- A repeated request that finds a matching `PROCESSING` record receives HTTP 409 rather than waiting for the first request to finish.
+- Returning an existing job requires that the original BullMQ job is still available. If it has been removed, the current API reports that the original job could not be found.
+- Idempotency and worker retry scenarios have been exercised manually through the dashboard; the root `npm test` script is still a placeholder.
 - Email processing is simulated. No email provider, SMTP server, payment provider, or production service is contacted.
