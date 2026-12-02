@@ -715,6 +715,9 @@ export default function Dashboard() {
   const [modalOpen, setModalOpen] = useState(false);
   const [to, setTo] = useState("");
   const [subject, setSubject] = useState("");
+  const [idempotencyKey, setIdempotencyKey] = useState(() =>
+    crypto.randomUUID(),
+  );
   const [loading, setLoading] = useState(true);
   const [creating, setCreating] = useState(false);
   const [connected, setConnected] = useState(false);
@@ -798,8 +801,6 @@ export default function Dashboard() {
     setCreating(true);
     setError("");
 
-    const idempotencyKey = crypto.randomUUID();
-
     try {
       const response = await fetch(`${API_URL}/jobs/email`, {
         method: "POST",
@@ -818,6 +819,7 @@ export default function Dashboard() {
 
       setTo("");
       setSubject("");
+      setIdempotencyKey(crypto.randomUUID());
       setModalOpen(false);
 
       await fetchJobs();
@@ -827,6 +829,7 @@ export default function Dashboard() {
       setError(err instanceof Error ? err.message : "Job creation failed");
     } finally {
       setCreating(false);
+      setModalOpen(false);
     }
   }
 
@@ -1045,6 +1048,14 @@ export default function Dashboard() {
               value={subject}
               onChange={(e) => setSubject(e.target.value)}
               placeholder="Welcome to AsyncFlow"
+            />
+
+            <label>Idempotency key</label>
+            <input
+              type="text"
+              value={idempotencyKey}
+              onChange={(e) => setIdempotencyKey(e.target.value)}
+              placeholder="Enter idempotency key"
             />
 
             <div className="modal-actions">
