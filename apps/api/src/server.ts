@@ -144,10 +144,10 @@ app.post("/jobs/email", async (req, res) => {
       { key: idempotencyKey },
     );
 
-    const { to, subject } = result.data;
+    const { to, subject, textBody } = result.data;
 
     const fingerprint = createHash("sha256")
-      .update(JSON.stringify({ to, subject }))
+      .update(JSON.stringify({ to, subject, textBody }))
       .digest("hex");
 
     broadcastIdempotencyEvent(
@@ -309,7 +309,7 @@ app.post("/jobs/email", async (req, res) => {
     }
 
     // Step 3: Create a new BullMQ job.
-    const job = await emailQueue.add("send-email", { to, subject });
+    const job = await emailQueue.add("send-email", { to, subject, textBody });
 
     broadcastIdempotencyEvent(
       "bullmq",

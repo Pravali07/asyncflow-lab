@@ -1099,7 +1099,8 @@ button {
   margin: 16px 0 7px;
 }
 
-.create-modal input {
+.create-modal input,
+.create-modal textarea {
   width: 100%;
   padding: 12px;
   border: 1px solid #e2e8f0;
@@ -1113,9 +1114,18 @@ button {
     box-shadow 0.2s;
 }
 
-.create-modal input:focus {
+.create-modal input:focus,
+.create-modal textarea:focus {
   border-color: #7186f5;
   box-shadow: 0 0 0 3px #4361ee12;
+}
+
+.create-modal textarea {
+  display: block;
+  min-height: 110px;
+  resize: vertical;
+  font-family: inherit;
+  line-height: 1.5;
 }
 
 .modal-actions {

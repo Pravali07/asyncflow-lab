@@ -8,5 +8,13 @@ services:
     volumes:
       - redis_data:/data
 
+  mailpit:
+    image: axllent/mailpit:latest
+    container_name: asyncflow-mailpit
+    ports:
+      - "1026:1025"
+      - "8026:8025"
+    restart: unless-stopped
+
 volumes:
   redis_data:

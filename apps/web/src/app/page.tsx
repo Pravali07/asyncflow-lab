@@ -6,7 +6,7 @@ const API_URL = process.env.NEXT_PUBLIC_API_URL;
 type Job = {
   id: string;
   name: string;
-  data: { to: string; subject: string };
+  data: { to: string; subject: string; textBody: string };
   status: string;
   attemptsMade: number;
   createdAt: number;
@@ -718,6 +718,7 @@ export default function Dashboard() {
   const [idempotencyKey, setIdempotencyKey] = useState(() =>
     crypto.randomUUID(),
   );
+  const [textBody, setTextBody] = useState("Please add email body text here.");
   const [loading, setLoading] = useState(true);
   const [creating, setCreating] = useState(false);
   const [connected, setConnected] = useState(false);
@@ -808,7 +809,7 @@ export default function Dashboard() {
           "Content-Type": "application/json",
           "Idempotency-Key": idempotencyKey,
         },
-        body: JSON.stringify({ to, subject }),
+        body: JSON.stringify({ to, subject, textBody }),
       });
 
       const result = await response.json();
@@ -819,6 +820,7 @@ export default function Dashboard() {
 
       setTo("");
       setSubject("");
+      setTextBody("");
       setIdempotencyKey(crypto.randomUUID());
       setModalOpen(false);
 
@@ -1048,6 +1050,14 @@ export default function Dashboard() {
               value={subject}
               onChange={(e) => setSubject(e.target.value)}
               placeholder="Welcome to AsyncFlow"
+            />
+
+            <label>Email body</label>
+            <textarea
+              required
+              value={textBody}
+              onChange={(e) => setTextBody(e.target.value)}
+              placeholder="Enter email body text"
             />
 
             <label>Idempotency key</label>
