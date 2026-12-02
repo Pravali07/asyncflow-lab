@@ -1,6 +1,5 @@
 "use client";
-
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, useRef } from "react";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL;
 
@@ -25,12 +24,445 @@ type JobGroups = {
 
 type WorkerEvent = {
   id: string;
-  jobId: string;
+  jobId?: string;
   timestamp: string;
   event: string;
   message: string;
   level: "info" | "success" | "warning" | "error";
 };
+
+type IdempotencyEvent = WorkerEvent & {
+  key?: string;
+  fingerprint?: string;
+  stage?: "received" | "fingerprint" | "redis" | "bullmq" | "response";
+  outcome?: "success" | "duplicate" | "conflict" | "processing" | "error";
+};
+
+const idempotencyStages = [
+  {
+    id: "received",
+    label: "Request received",
+    detail: "Express receives the HTTP request",
+    icon: "⇢",
+  },
+  {
+    id: "fingerprint",
+    label: "Fingerprint",
+    detail: "SHA-256 request fingerprint calculated",
+    icon: "⌁",
+  },
+  {
+    id: "redis",
+    label: "Redis check",
+    detail: "Atomic idempotency reservation",
+    icon: "▤",
+  },
+  {
+    id: "bullmq",
+    label: "BullMQ",
+    detail: "Create or retrieve the original job",
+    icon: "▦",
+  },
+  {
+    id: "response",
+    label: "Response",
+    detail: "Return the result to the client",
+    icon: "✓",
+  },
+] as const;
+
+function IdempotencyVisualizer({
+  events,
+  connected,
+}: {
+  events: IdempotencyEvent[];
+  connected: boolean;
+}) {
+  const [displayedEvent, setDisplayedEvent] = useState<
+    IdempotencyEvent | undefined
+  >(events[0]);
+
+  const [eventQueue, setEventQueue] = useState<IdempotencyEvent[]>([]);
+
+  const seenEventIds = useRef(new Set(events.map((event) => event.id)));
+
+  // Add incoming backend events to the playback queue.
+  useEffect(() => {
+    const newEvents = [...events]
+      .reverse()
+      .filter((event) => !seenEventIds.current.has(event.id));
+
+    if (newEvents.length === 0) return;
+
+    newEvents.forEach((event) => seenEventIds.current.add(event.id));
+
+    setEventQueue((previous) => [...previous, ...newEvents]);
+  }, [events]);
+
+  // Display one event every 800 milliseconds.
+  useEffect(() => {
+    if (eventQueue.length === 0) return;
+
+    const timer = window.setTimeout(() => {
+      setDisplayedEvent(eventQueue[0]);
+      setEventQueue((previous) => previous.slice(1));
+    }, 800);
+
+    return () => window.clearTimeout(timer);
+  }, [eventQueue]);
+
+  const latest = displayedEvent;
+  const activeStage = latest?.stage ?? latest?.event?.split(".")[1] ?? "";
+  const stageIndex = idempotencyStages.findIndex(
+    (stage) => stage.id === activeStage,
+  );
+  const outcome = latest?.outcome;
+  const isConflict =
+    outcome === "conflict" || Boolean(latest?.event.includes("mismatch"));
+  const isDuplicate =
+    outcome === "duplicate" || Boolean(latest?.event.includes("duplicate"));
+  const terminal =
+    outcome === "success" ||
+    outcome === "duplicate" ||
+    outcome === "conflict" ||
+    outcome === "error";
+
+  useEffect(() => {
+    if (!latest || eventQueue.length > 0) return;
+
+    const isFinished =
+      latest.stage === "response" &&
+      ["success", "duplicate", "conflict", "error"].includes(
+        latest.outcome ?? "",
+      );
+
+    if (!isFinished) return;
+
+    const timer = window.setTimeout(() => {
+      setDisplayedEvent(undefined);
+    }, 5000);
+
+    return () => window.clearTimeout(timer);
+  }, [latest, eventQueue]);
+
+  return (
+    <section className="idempotency-lab">
+      <style jsx>{`
+        .idempotency-lab {
+          margin: 28px 0;
+          padding: 26px;
+          border: 1px solid rgba(148, 163, 184, 0.22);
+          border-radius: 22px;
+          background: linear-gradient(135deg, #0f172a, #172b49);
+          color: #e5eefb;
+          overflow: hidden;
+        }
+        .idem-heading {
+          display: flex;
+          justify-content: space-between;
+          align-items: flex-start;
+          gap: 16px;
+          margin-bottom: 22px;
+        }
+        .idem-heading h2 {
+          margin: 5px 0 6px;
+          font-size: 22px;
+          color: #f8fafc;
+        }
+        .idem-heading p {
+          margin: 0;
+          color: #9fb0c7;
+          font-size: 13px;
+        }
+        .idem-live {
+          display: flex;
+          align-items: center;
+          gap: 8px;
+          color: #a7f3d0;
+          font-size: 12px;
+          white-space: nowrap;
+        }
+        .idem-live i {
+          width: 8px;
+          height: 8px;
+          border-radius: 50%;
+          background: #34d399;
+          box-shadow: 0 0 0 5px rgba(52, 211, 153, 0.12);
+          animation: idemPulse 1.5s infinite;
+        }
+        .idem-flow {
+          display: grid;
+          grid-template-columns: repeat(5, minmax(0, 1fr));
+          gap: 12px;
+          align-items: stretch;
+        }
+        .idem-node {
+          position: relative;
+          min-height: 142px;
+          padding: 16px 12px;
+          border: 1px solid rgba(148, 163, 184, 0.2);
+          border-radius: 15px;
+          background: rgba(30, 41, 59, 0.72);
+          transition: all 0.35s ease;
+        }
+        .idem-node.active {
+          border-color: #60a5fa;
+          background: rgba(30, 64, 115, 0.48);
+          box-shadow: 0 0 28px rgba(59, 130, 246, 0.2);
+          transform: translateY(-4px);
+        }
+        .idem-node.done {
+          border-color: rgba(52, 211, 153, 0.55);
+          background: rgba(6, 78, 59, 0.28);
+        }
+        .idem-node.failed {
+          border-color: rgba(248, 113, 113, 0.7);
+          background: rgba(127, 29, 29, 0.25);
+        }
+        .idem-icon {
+          display: grid;
+          place-items: center;
+          width: 36px;
+          height: 36px;
+          border-radius: 11px;
+          background: rgba(148, 163, 184, 0.12);
+          font-size: 20px;
+          margin-bottom: 13px;
+        }
+        .idem-node.active .idem-icon {
+          background: rgba(96, 165, 250, 0.2);
+          animation: idemGlow 1.3s infinite alternate;
+        }
+        .idem-node strong {
+          display: block;
+          font-size: 13px;
+          color: #f8fafc;
+          margin-bottom: 5px;
+        }
+        .idem-node small {
+          display: block;
+          color: #9fb0c7;
+          font-size: 11px;
+          line-height: 1.45;
+        }
+        .idem-node-status {
+          display: block;
+          margin-top: 12px;
+          font-size: 10px;
+          letter-spacing: 0.08em;
+          text-transform: uppercase;
+          color: #94a3b8;
+        }
+        .idem-node.done .idem-node-status {
+          color: #6ee7b7;
+        }
+        .idem-node.failed .idem-node-status {
+          color: #fca5a5;
+        }
+        .idem-packet {
+          position: absolute;
+          z-index: 2;
+          top: 50%;
+          right: -17px;
+          width: 22px;
+          height: 22px;
+          border-radius: 50%;
+          background: #60a5fa;
+          box-shadow: 0 0 18px #60a5fa;
+          transform: translateY(-50%);
+          animation: idemTravel 1.1s ease-in-out infinite;
+        }
+        .idem-meta {
+          display: grid;
+          grid-template-columns: 1.2fr 1fr 1fr;
+          gap: 12px;
+          margin-top: 18px;
+        }
+        .idem-meta-card {
+          padding: 13px 15px;
+          border-radius: 12px;
+          background: rgba(15, 23, 42, 0.72);
+          border: 1px solid rgba(148, 163, 184, 0.14);
+          min-width: 0;
+        }
+        .idem-meta-card span {
+          display: block;
+          color: #94a3b8;
+          font-size: 10px;
+          text-transform: uppercase;
+          letter-spacing: 0.08em;
+          margin-bottom: 7px;
+        }
+        .idem-meta-card strong {
+          display: block;
+          color: #e2e8f0;
+          font-size: 12px;
+          overflow-wrap: anywhere;
+          font-family: ui-monospace, monospace;
+          font-weight: 500;
+        }
+        .idem-result {
+          margin-top: 16px;
+          padding: 13px 15px;
+          border-radius: 12px;
+          background: rgba(148, 163, 184, 0.09);
+          border: 1px solid rgba(148, 163, 184, 0.16);
+          color: #cbd5e1;
+          font-size: 13px;
+        }
+        .idem-result.success {
+          border-color: rgba(52, 211, 153, 0.4);
+          color: #a7f3d0;
+          background: rgba(6, 78, 59, 0.22);
+        }
+        .idem-result.conflict {
+          border-color: rgba(248, 113, 113, 0.45);
+          color: #fecaca;
+          background: rgba(127, 29, 29, 0.2);
+        }
+        .idem-result.duplicate {
+          border-color: rgba(251, 191, 36, 0.4);
+          color: #fde68a;
+          background: rgba(120, 53, 15, 0.2);
+        }
+        .idem-empty {
+          margin-top: 18px;
+          padding: 15px;
+          border: 1px dashed rgba(148, 163, 184, 0.3);
+          border-radius: 12px;
+          color: #94a3b8;
+          font-size: 12px;
+          text-align: center;
+        }
+        @keyframes idemPulse {
+          50% {
+            opacity: 0.45;
+          }
+        }
+        @keyframes idemGlow {
+          to {
+            box-shadow: 0 0 20px rgba(96, 165, 250, 0.45);
+          }
+        }
+        @keyframes idemTravel {
+          0%,
+          100% {
+            transform: translate(0, -50%) scale(0.8);
+            opacity: 0.5;
+          }
+          50% {
+            transform: translate(5px, -50%) scale(1.15);
+            opacity: 1;
+          }
+        }
+        @media (max-width: 900px) {
+          .idem-flow {
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+          }
+          .idem-packet {
+            display: none;
+          }
+          .idem-meta {
+            grid-template-columns: 1fr;
+          }
+        }
+        @media (max-width: 560px) {
+          .idempotency-lab {
+            padding: 18px;
+          }
+          .idem-flow {
+            grid-template-columns: 1fr;
+          }
+          .idem-heading {
+            flex-direction: column;
+          }
+        }
+      `}</style>
+      <div className="idem-heading">
+        <div>
+          <div className="eyebrow">REQUEST RELIABILITY · LIVE TRACE</div>
+          <h2>Idempotency execution</h2>
+          <p>
+            Watch the request move through Express, Redis and BullMQ as backend
+            events arrive.
+          </p>
+        </div>
+        <div className="idem-live">
+          <i />
+          {connected ? "SSE connected" : "Reconnecting to event stream"}
+        </div>
+      </div>
+      <div className="idem-flow">
+        {idempotencyStages.map((stage, index) => {
+          const done = stageIndex > index || (terminal && stageIndex === index);
+          const active = stageIndex === index && !terminal;
+          const failed =
+            isConflict && (stage.id === "redis" || stage.id === "response");
+          return (
+            <div
+              className={`idem-node ${done ? "done" : ""} ${active ? "active" : ""} ${failed ? "failed" : ""}`}
+              key={stage.id}
+            >
+              {active && <span className="idem-packet" />}
+              <div className="idem-icon">{stage.icon}</div>
+              <strong>{stage.label}</strong>
+              <small>{stage.detail}</small>
+              <span className="idem-node-status">
+                {failed
+                  ? "Conflict"
+                  : done
+                    ? "Completed"
+                    : active
+                      ? "In progress"
+                      : "Waiting"}
+              </span>
+            </div>
+          );
+        })}
+      </div>
+      {latest ? (
+        <>
+          <div className="idem-meta">
+            <div className="idem-meta-card">
+              <span>Idempotency key</span>
+              <strong>{latest.key ?? "Not included in event"}</strong>
+            </div>
+            <div className="idem-meta-card">
+              <span>Request fingerprint</span>
+              <strong>
+                {latest.fingerprint ?? "Awaiting fingerprint event"}
+              </strong>
+            </div>
+            <div className="idem-meta-card">
+              <span>Job ID</span>
+              <strong>{latest.jobId ?? "Not created / not supplied"}</strong>
+            </div>
+          </div>
+          <div
+            className={`idem-result ${isConflict ? "conflict" : isDuplicate ? "duplicate" : terminal ? "success" : ""}`}
+          >
+            <strong>
+              {isConflict
+                ? "Payload conflict"
+                : isDuplicate
+                  ? "Duplicate request detected"
+                  : terminal
+                    ? "Request processing finished"
+                    : "Live check"}
+              :
+            </strong>{" "}
+            {latest.message}
+          </div>
+        </>
+      ) : (
+        <div className="idem-empty">
+          Waiting for backend idempotency events. The visualizer will animate
+          only when the API emits real execution events.
+        </div>
+      )}
+    </section>
+  );
+}
 
 const emptyGroups: JobGroups = {
   waiting: [],
@@ -59,56 +491,45 @@ function JobCard({
           <span className="job-id">#{job.id}</span>
           <span className={`status-pill ${job.status}`}>{job.status}</span>
         </div>
-
         <h4>{job.name}</h4>
         <p className="job-recipient">{job.data?.to ?? "No recipient"}</p>
-
         <div className="job-card-bottom">
           <span>Attempt {job.attemptsMade}</span>
           <span>{new Date(job.createdAt).toLocaleTimeString()}</span>
         </div>
-
         {job.status === "active" && (
           <div className="processing-indicator">
             <span />
             Worker is processing
           </div>
         )}
-
         {job.failedReason && <p className="job-failure">{job.failedReason}</p>}
-
         <div className="expand-indicator">
           {selected ? "− Hide details" : "+ View details"}
         </div>
       </button>
-
       {selected && (
         <div className="job-expanded-details">
           <div className="expanded-detail">
             <span>Job ID</span>
             <strong>#{job.id}</strong>
           </div>
-
           <div className="expanded-detail">
             <span>Recipient</span>
             <strong>{job.data?.to ?? "—"}</strong>
           </div>
-
           <div className="expanded-detail">
             <span>Subject</span>
             <strong>{job.data?.subject ?? "—"}</strong>
           </div>
-
           <div className="expanded-detail">
             <span>Attempts made</span>
             <strong>{job.attemptsMade}</strong>
           </div>
-
           <div className="expanded-detail">
             <span>Created at</span>
             <strong>{new Date(job.createdAt).toLocaleString("en-IN")}</strong>
           </div>
-
           <div className="expanded-detail">
             <span>Processed at</span>
             <strong>
@@ -117,7 +538,6 @@ function JobCard({
                 : "Not started"}
             </strong>
           </div>
-
           {job.failedReason && (
             <div className="expanded-failure">
               <span>Failure reason</span>
@@ -157,7 +577,6 @@ function JobColumn({
         </div>
         <span className="column-count">{jobs.length}</span>
       </div>
-
       <div className="column-jobs">
         {jobs.length === 0 ? (
           <div className="empty-column">
@@ -194,13 +613,11 @@ function WorkerTerminal({
           <h2>Live Worker Terminal</h2>
           <p>Real-time events from the processing pipeline.</p>
         </div>
-
         <div className={`connection ${connected ? "connected" : ""}`}>
           <span />
           {connected ? "Live" : "Connecting"}
         </div>
       </div>
-
       <div className="terminal-window">
         <div className="terminal-header">
           <div className="terminal-dots">
@@ -211,7 +628,6 @@ function WorkerTerminal({
           <span>asyncflow-worker</span>
           <span className="terminal-header-label">SSE STREAM</span>
         </div>
-
         <div className="terminal-body">
           {events.length === 0 ? (
             <div className="terminal-empty">
@@ -225,20 +641,19 @@ function WorkerTerminal({
                 <span className="terminal-time">
                   {new Date(event.timestamp).toLocaleTimeString()}
                 </span>
-
                 <span className={`terminal-level ${event.level}`}>
                   {event.level.toUpperCase()}
                 </span>
-
                 <span className="terminal-message">
-                  <span className="terminal-job-id">[{event.jobId}]</span>{" "}
+                  <span className="terminal-job-id">
+                    [{event.jobId ?? "system"}]
+                  </span>{" "}
                   {event.message}
                 </span>
               </div>
             ))
           )}
         </div>
-
         <div className="terminal-footer">
           <span className="terminal-footer-dot" />
           {connected
@@ -294,7 +709,6 @@ function Detail({ label, value }: { label: string; value: string }) {
     </div>
   );
 }
-
 export default function Dashboard() {
   const [groups, setGroups] = useState<JobGroups>(emptyGroups);
   const [selectedJobId, setSelectedJobId] = useState<string | null>(null);
@@ -306,6 +720,9 @@ export default function Dashboard() {
   const [connected, setConnected] = useState(false);
   const [error, setError] = useState("");
   const [workerEvents, setWorkerEvents] = useState<WorkerEvent[]>([]);
+  const [idempotencyEvents, setIdempotencyEvents] = useState<
+    IdempotencyEvent[]
+  >([]);
   const [eventsConnected, setEventsConnected] = useState(false);
 
   const fetchJobs = useCallback(async () => {
@@ -352,9 +769,15 @@ export default function Dashboard() {
         if (workerEvent.event === "connected") return;
         if (!workerEvent.id) return;
 
-        setWorkerEvents((previousEvents) =>
-          [...previousEvents, workerEvent].slice(-100),
-        );
+        if (workerEvent.event.startsWith("idempotency.")) {
+          setIdempotencyEvents((previousEvents) =>
+            [workerEvent as IdempotencyEvent, ...previousEvents].slice(0, 30),
+          );
+        } else {
+          setWorkerEvents((previousEvents) =>
+            [...previousEvents, workerEvent].slice(-100),
+          );
+        }
       } catch {
         console.error("Unable to parse worker event:", event.data);
       }
@@ -375,10 +798,15 @@ export default function Dashboard() {
     setCreating(true);
     setError("");
 
+    const idempotencyKey = crypto.randomUUID();
+
     try {
       const response = await fetch(`${API_URL}/jobs/email`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          "Idempotency-Key": idempotencyKey,
+        },
         body: JSON.stringify({ to, subject }),
       });
 
@@ -471,6 +899,11 @@ export default function Dashboard() {
           <Metric label="Failed" value={groups.failed.length} color="red" />
         </section>
 
+        <IdempotencyVisualizer
+          events={idempotencyEvents}
+          connected={eventsConnected}
+        />
+
         {/* Side-by-side monitoring panels */}
         <section className="monitor-grid">
           <section className="flow-section">
@@ -547,21 +980,27 @@ export default function Dashboard() {
 
           <div className="architecture-flow">
             <ArchitectureNode icon="◫" title="Next.js" subtitle="Dashboard" />
+
             <div className="architecture-connector">
               <span>HTTP / SSE</span> →
             </div>
+
             <ArchitectureNode
               icon="⌘"
               title="Express API"
               subtitle="Producer"
             />
+
             <div className="architecture-connector">
               <span>BullMQ</span> →
             </div>
+
             <ArchitectureNode icon="▤" title="Redis" subtitle="Queue storage" />
+
             <div className="architecture-connector">
               <span>BullMQ</span> →
             </div>
+
             <ArchitectureNode icon="⚙" title="Worker" subtitle="Consumer" />
           </div>
 

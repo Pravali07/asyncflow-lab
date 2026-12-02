@@ -1,8 +1,8 @@
 import express, { type Response } from "express";
-import { emailQueue, emailQueueEvents } from "./queue.js";
+import { emailQueue, emailQueueEvents, redis } from "./queue.js";
 import { emailJobSchema } from "./schemas/email-job.schema.js";
 import cors from "cors";
-import { randomUUID } from "node:crypto";
+import { randomUUID, createHash } from "node:crypto";
 
 const app = express();
 const PORT = 4000;
@@ -30,6 +30,46 @@ function broadcastEvent(
     event,
     message,
     level,
+  };
+
+  for (const client of clients) {
+    client.write(`data: ${JSON.stringify(payload)}\n\n`);
+  }
+}
+
+type IdempotencyStage =
+  | "received"
+  | "fingerprint"
+  | "redis"
+  | "bullmq"
+  | "response";
+
+type IdempotencyOutcome =
+  | "success"
+  | "duplicate"
+  | "conflict"
+  | "processing"
+  | "error";
+
+function broadcastIdempotencyEvent(
+  stage: IdempotencyStage,
+  message: string,
+  level: WorkerEventLevel,
+  details?: {
+    key?: string;
+    fingerprint?: string;
+    jobId?: string;
+    outcome?: IdempotencyOutcome;
+  },
+) {
+  const payload = {
+    id: randomUUID(),
+    event: `idempotency.${stage}`,
+    stage,
+    timestamp: new Date().toISOString(),
+    message,
+    level,
+    ...details,
   };
 
   for (const client of clients) {
@@ -87,21 +127,299 @@ app.post("/jobs/email", async (req, res) => {
       });
     }
 
+    const idempotencyKey = req.get("Idempotency-Key");
+
+    if (!idempotencyKey?.trim()) {
+      return res.status(400).json({
+        message: "Idempotency-Key header is required",
+      });
+    }
+
+    const token = randomUUID();
+
+    broadcastIdempotencyEvent(
+      "received",
+      "Request received with idempotency key",
+      "info",
+      { key: idempotencyKey },
+    );
+
     const { to, subject } = result.data;
 
-    const job = await emailQueue.add("send-email", {
-      to,
-      subject,
-    });
+    const fingerprint = createHash("sha256")
+      .update(JSON.stringify({ to, subject }))
+      .digest("hex");
 
-    res.status(201).json({
-      message: "Email job added successfully",
-      id: job.id,
+    broadcastIdempotencyEvent(
+      "fingerprint",
+      "SHA-256 request fingerprint generated",
+      "success",
+      { key: idempotencyKey, fingerprint },
+    );
+
+    // Step 1: Try to reserve the idempotency key in Redis.
+    const idempotencyResult = await redis.set(
+      `idempotency:${idempotencyKey}`,
+      JSON.stringify({
+        status: "PROCESSING",
+        fingerprint,
+        token,
+      }),
+      "EX",
+      60,
+      "NX",
+    );
+
+    if (idempotencyResult) {
+      broadcastIdempotencyEvent(
+        "redis",
+        "Redis reservation acquired. Key did not previously exist.",
+        "success",
+        { key: idempotencyKey, fingerprint },
+      );
+    }
+
+    // Step 2: The key already exists. Check the existing request.
+    if (!idempotencyResult) {
+      const existingRecord = await redis.get(`idempotency:${idempotencyKey}`);
+
+      if (!existingRecord) {
+        broadcastIdempotencyEvent(
+          "redis",
+          "Idempotency record no longer exists.",
+          "warning",
+          { key: idempotencyKey, fingerprint },
+        );
+
+        broadcastIdempotencyEvent(
+          "response",
+          "Reservation expired. Client must retry.",
+          "error",
+          { key: idempotencyKey, fingerprint, outcome: "error" },
+        );
+
+        return res.status(409).json({
+          message: "Idempotency key reservation expired. Please retry.",
+        });
+      }
+
+      const existingData = JSON.parse(existingRecord);
+
+      // Same key, different payload.
+      if (existingData.fingerprint !== fingerprint) {
+        broadcastIdempotencyEvent(
+          "redis",
+          "Idempotency key exists, but the fingerprint does not match.",
+          "error",
+          {
+            key: idempotencyKey,
+            fingerprint,
+            outcome: "conflict",
+          },
+        );
+
+        broadcastIdempotencyEvent(
+          "response",
+          "Request rejected because the payload differs.",
+          "error",
+          { key: idempotencyKey, fingerprint, outcome: "conflict" },
+        );
+
+        return res.status(409).json({
+          message: "Idempotency key reused with a different request payload",
+        });
+      }
+
+      // Same key, same payload.
+      broadcastIdempotencyEvent(
+        "redis",
+        "Existing idempotency key found. Fingerprint matches.",
+        "success",
+        { key: idempotencyKey, fingerprint },
+      );
+
+      // Check whether the original job was already created.
+      if (existingData.status === "CREATED" && existingData.jobId) {
+        const existingJob = await emailQueue.getJob(existingData.jobId);
+
+        broadcastIdempotencyEvent(
+          "bullmq",
+          existingJob
+            ? "Existing BullMQ job found. Reusing the original job."
+            : "Original BullMQ job could not be found.",
+          existingJob ? "success" : "warning",
+          {
+            key: idempotencyKey,
+            fingerprint,
+            jobId: existingJob?.id ?? existingData.jobId,
+          },
+        );
+
+        if (existingJob) {
+          broadcastIdempotencyEvent(
+            "response",
+            "Returning the original job. No new job was created.",
+            "success",
+            {
+              key: idempotencyKey,
+              fingerprint,
+              jobId: existingJob.id ?? undefined,
+              outcome: "duplicate",
+            },
+          );
+
+          return res.status(200).json({
+            message: "Returning existing email job",
+            id: existingJob.id,
+          });
+        }
+
+        broadcastIdempotencyEvent(
+          "response",
+          "Original job could not be found.",
+          "error",
+          {
+            key: idempotencyKey,
+            fingerprint,
+            jobId: existingData.jobId,
+            outcome: "error",
+          },
+        );
+
+        return res.status(409).json({
+          message: "Original job could not be found",
+        });
+      }
+
+      // The original request has not finished creating its job.
+      broadcastIdempotencyEvent(
+        "response",
+        "Request with this idempotency key is still processing.",
+        "info",
+        {
+          key: idempotencyKey,
+          fingerprint,
+          outcome: "processing",
+        },
+      );
+
+      return res.status(409).json({
+        message: "Request with this idempotency key is still processing",
+      });
+    }
+
+    // Step 3: Create a new BullMQ job.
+    const job = await emailQueue.add("send-email", { to, subject });
+
+    broadcastIdempotencyEvent(
+      "bullmq",
+      "New email job added to BullMQ.",
+      "success",
+      {
+        key: idempotencyKey,
+        fingerprint,
+        jobId: job.id ?? undefined,
+      },
+    );
+
+    // Step 4: Update the Redis reservation using the ownership token.
+    const updateResult = await redis.eval(
+      `
+        local existingRecord = redis.call("GET", KEYS[1])
+
+        if not existingRecord then
+          return 0
+        end
+
+        local data = cjson.decode(existingRecord)
+
+        if data.token ~= ARGV[1] then
+          return -1
+        end
+
+        data.status = "CREATED"
+        data.jobId = ARGV[2]
+
+        redis.call(
+          "SET",
+          KEYS[1],
+          cjson.encode(data),
+          "EX",
+          60
+        )
+
+        return 1
+      `,
+      1,
+      `idempotency:${idempotencyKey}`,
+      token,
+      job.id!,
+    );
+
+    if (updateResult !== 1) {
+      broadcastIdempotencyEvent(
+        "redis",
+        "Failed to update the idempotency record.",
+        "error",
+        {
+          key: idempotencyKey,
+          fingerprint,
+          jobId: job.id ?? undefined,
+        },
+      );
+
+      broadcastIdempotencyEvent(
+        "response",
+        "Job created, but the idempotency record could not be updated.",
+        "error",
+        {
+          key: idempotencyKey,
+          fingerprint,
+          jobId: job.id ?? undefined,
+          outcome: "error",
+        },
+      );
+
+      console.error("Failed to update idempotency record:", updateResult);
+
+      return res.status(500).json({
+        message: "Job created, but failed to update idempotency record",
+        jobId: job.id,
+      });
+    }
+
+    broadcastIdempotencyEvent(
+      "redis",
+      "Idempotency record updated successfully.",
+      "success",
+      {
+        key: idempotencyKey,
+        fingerprint,
+        jobId: job.id ?? undefined,
+      },
+    );
+
+    // Step 5: Return the newly created job.
+    broadcastIdempotencyEvent(
+      "response",
+      "New email job created successfully.",
+      "success",
+      {
+        key: idempotencyKey,
+        fingerprint,
+        jobId: job.id ?? undefined,
+        outcome: "success",
+      },
+    );
+
+    return res.status(201).json({
+      message: "Email job added to queue",
+      jobId: job.id,
     });
   } catch (error) {
     console.error("Failed to add email job:", error);
 
-    res.status(500).json({
+    return res.status(500).json({
       message: "Failed to add email job",
     });
   }

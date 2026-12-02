@@ -3,7 +3,7 @@ import { Redis } from "ioredis";
 import { redisConnection } from "@asyncflow/shared";
 import { QueueEvents } from "bullmq";
 
-const redis = new Redis(redisConnection);
+export const redis = new Redis(redisConnection);
 
 export const emailQueue = new Queue("email", {
   connection: redis,
